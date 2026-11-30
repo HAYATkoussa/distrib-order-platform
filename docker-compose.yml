@@ -69,17 +69,36 @@ services:
     networks:
       - distrib-net
 
-  # ---------- Stocks et notifications ----------
-  # TEMPORAIRE : faux Stocks (même image que Commandes) en attendant le vrai service.
-  # Quand le Membre 3 livre son dossier, remplacer ce bloc par :
-  #   build: ./service-stocks     (ou son nom de dossier)
-  #   avec sa propre base db-stocks, en gardant le nom "stocks-notifications" et le port 8003.
+ # ---------- Stocks et notifications ----------
+  db-stocks:
+    image: postgres:16-alpine
+    container_name: db-stocks
+    environment:
+      POSTGRES_USER: stocks
+      POSTGRES_PASSWORD: stocks
+      POSTGRES_DB: stocks
+    ports:
+      - "5436:5432"
+    volumes:
+      - db_stocks_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stocks -d stocks"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - distrib-net
+
   stocks-notifications:
-    build: ./service-commandes
+    build: ./service-stocks
     container_name: stocks-notifications
-    command: ["uvicorn", "mocks.fake_services:stocks", "--host", "0.0.0.0", "--port", "8003"]
+    environment:
+      DATABASE_URL: postgresql://stocks:stocks@db-stocks:5432/stocks
     ports:
       - "8003:8003"
+    depends_on:
+      db-stocks:
+        condition: service_healthy
     networks:
       - distrib-net
 
@@ -90,3 +109,4 @@ networks:
 volumes:
   db_catalogue_data:
   db_commandes_data:
+  db_stocks_data:
