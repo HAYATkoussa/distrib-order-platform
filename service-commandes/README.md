@@ -38,7 +38,4 @@ uvicorn main:app --reload --port 8002
 
 Variables d'environnement : `DATABASE_URL`, `CATALOGUE_URL`, `STOCKS_URL`.
 
-## Dossier `mocks`
 
-`mocks/fake_services.py` contient un faux Stocks temporaire (produits 1 à 4), utilisé par le
-conteneur `stocks-notifications` tant que le vrai service n'est pas livré.
