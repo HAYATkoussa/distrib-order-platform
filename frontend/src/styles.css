@@ -196,6 +196,13 @@ select {
   margin-bottom: 12px;
   justify-content: flex-start;
 }
+.row-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: max-content;
+}
 .filters input {
   flex: 1;
 }
@@ -261,6 +268,18 @@ th {
   color: var(--err);
 }
 .badge.ANNULEE {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.badge.PAID {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.badge.FAILED {
+  background: var(--err-bg);
+  color: var(--err);
+}
+.badge.REFUNDED {
   background: var(--warn-bg);
   color: var(--warn);
 }

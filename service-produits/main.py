@@ -4,6 +4,7 @@ from typing import Optional
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
@@ -11,6 +12,12 @@ app = FastAPI(
     title="Service Catalogue / Produits",
     description="Microservice de gestion des produits et articles",
     version="1.0.0",
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 DATABASE_URL = os.getenv(
@@ -154,6 +161,7 @@ def create_article(article: ArticleCreate, db: psycopg.Connection = Depends(get_
 
 
 @app.put("/articles/{article_id}", response_model=ArticleResponse)
+@app.patch("/articles/{article_id}", response_model=ArticleResponse)
 def update_article(
     article_id: int,
     article: ArticleUpdate,

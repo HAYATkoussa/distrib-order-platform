@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, euro } from '../api.js'
 
-const STATUTS = ['EN_ATTENTE', 'VALIDEE', 'REFUSEE', 'ANNULEE']
+const STATUTS = ['EN_ATTENTE', 'VALIDEE', 'CONFIRMEE', 'EN_COURS', 'LIVREE', 'REFUSEE', 'ANNULEE']
 
 export default function OrdersTab({ refreshKey, onChange }) {
   const [articles, setArticles] = useState([])
@@ -10,6 +10,8 @@ export default function OrdersTab({ refreshKey, onChange }) {
   const [filters, setFilters] = useState({ customer: '', status: '' })
   const [customer, setCustomer] = useState('c1')
   const [lines, setLines] = useState([{ product_id: '', quantity: 1 }])
+  const [orderStatus, setOrderStatus] = useState('VALIDEE')
+  const [editingId, setEditingId] = useState(null)
   const [message, setMessage] = useState(null) // { type: 'ok' | 'error', text }
   const [busy, setBusy] = useState(false)
 
@@ -43,21 +45,58 @@ export default function OrdersTab({ refreshKey, onChange }) {
     const items = lines
       .filter((l) => l.product_id)
       .map((l) => ({ product_id: Number(l.product_id), quantity: Number(l.quantity) }))
-    if (items.length === 0) {
+    if (items.length === 0 && !editingId) {
       setMessage({ type: 'error', text: 'Ajoutez au moins un article.' })
       return
     }
     setBusy(true)
     setMessage(null)
     try {
-      const order = await api.createOrder({ customer_id: customer, items })
-      setMessage({ type: 'ok', text: `Commande n°${order.id} ${order.status} — total ${euro(order.total)}` })
+      const payload = { customer_id: customer, status: orderStatus, ...(items.length ? { items } : {}) }
+      const order = editingId ? await api.updateOrder(editingId, payload) : await api.createOrder(payload)
+      setMessage({ type: 'ok', text: editingId ? `Commande n°${order.id} modifiée.` : `Commande n°${order.id} ${order.status} — total ${euro(order.total)}` })
+      setEditingId(null)
+      setCustomer('c1')
+      setLines([{ product_id: '', quantity: 1 }])
+      setOrderStatus('VALIDEE')
     } catch (err) {
       // Une commande refusée est quand même enregistrée (statut REFUSEE) : on recharge la liste.
       setMessage({ type: 'error', text: err.message })
     } finally {
       setBusy(false)
       onChange() // recharge commandes + stocks
+    }
+  }
+
+  const startEdit = (order) => {
+    setEditingId(order.id)
+    setCustomer(order.customer_id)
+    setOrderStatus(order.status)
+    setLines(order.items.length ? order.items.map((item) => ({ product_id: String(item.product_id), quantity: item.quantity })) : [{ product_id: '', quantity: 1 }])
+    setMessage({ type: 'ok', text: `Modification de la commande n°${order.id}.` })
+  }
+
+  const stopEdit = (clearMessage = true) => {
+    setEditingId(null)
+    setCustomer('c1')
+    setOrderStatus('VALIDEE')
+    setLines([{ product_id: '', quantity: 1 }])
+    if (clearMessage) setMessage(null)
+  }
+
+  const removeOrder = async (order) => {
+    if (!window.confirm(`Supprimer la commande n°${order.id} ?`)) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      await api.deleteOrder(order.id)
+      setMessage({ type: 'ok', text: `Commande n°${order.id} supprimée.` })
+      if (editingId === order.id) stopEdit(false)
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message })
+    } finally {
+      setBusy(false)
+      onChange()
     }
   }
 
@@ -75,14 +114,34 @@ export default function OrdersTab({ refreshKey, onChange }) {
     }
   }
 
+  const updateStatus = async (id, status) => {
+    setBusy(true)
+    setMessage(null)
+    try {
+      await api.updateOrderStatus(id, status)
+      setMessage({ type: 'ok', text: `Statut de la commande n°${id} mis à jour : ${status}.` })
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message })
+    } finally {
+      setBusy(false)
+      onChange()
+    }
+  }
+
   return (
     <div className="grid-2">
       <section className="card">
-        <h2>Nouvelle commande</h2>
+        <h2>{editingId ? `Modifier la commande n°${editingId}` : 'Nouvelle commande'}</h2>
         <form onSubmit={submit}>
           <label>
             Client
             <input value={customer} onChange={(e) => setCustomer(e.target.value)} required maxLength={64} />
+          </label>
+          <label>
+            Statut
+            <select value={orderStatus} onChange={(e) => setOrderStatus(e.target.value)}>
+              {STATUTS.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
           </label>
 
           {lines.map((line, i) => (
@@ -116,9 +175,10 @@ export default function OrdersTab({ refreshKey, onChange }) {
             <span className="muted">Total estimé : {euro(estimate)}</span>
           </div>
 
-          <button type="submit" disabled={busy}>
-            {busy ? 'Envoi…' : 'Passer la commande'}
-          </button>
+          <div className="row-actions">
+            <button type="submit" disabled={busy}>{busy ? 'Envoi…' : editingId ? 'Enregistrer' : 'Passer la commande'}</button>
+            {editingId && <button type="button" className="ghost" onClick={stopEdit}>Annuler</button>}
+          </div>
         </form>
         {message && <p className={`msg ${message.type}`}>{message.text}</p>}
         {/* <p className="hint">
@@ -159,7 +219,7 @@ export default function OrdersTab({ refreshKey, onChange }) {
                 <th>Statut</th>
                 <th>Articles</th>
                 <th>Total</th>
-                <th></th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -173,6 +233,9 @@ export default function OrdersTab({ refreshKey, onChange }) {
                   </td>
                   <td>
                     <span className={`badge ${o.status}`}>{o.status}</span>
+                    <select aria-label={`Statut de la commande ${o.id}`} value={o.status} disabled={busy} onChange={(e) => updateStatus(o.id, e.target.value)}>
+                      {STATUTS.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
                     {o.reject_reason && <small className="reason">{o.reject_reason}</small>}
                   </td>
                   <td>
@@ -188,11 +251,15 @@ export default function OrdersTab({ refreshKey, onChange }) {
                   </td>
                   <td>{euro(o.total)}</td>
                   <td>
+                    <div className="row-actions">
+                      <button className="ghost" disabled={busy} onClick={() => startEdit(o)}>Modifier</button>
+                      <button className="danger" disabled={busy} onClick={() => removeOrder(o)}>Supprimer</button>
                     {o.status === 'VALIDEE' && (
                       <button className="danger" disabled={busy} onClick={() => cancel(o.id)}>
                         Annuler
                       </button>
                     )}
+                    </div>
                   </td>
                 </tr>
               ))}

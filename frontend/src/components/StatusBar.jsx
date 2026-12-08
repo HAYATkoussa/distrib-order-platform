@@ -5,6 +5,7 @@ const SERVICES = [
   { id: 'catalogue', label: 'Catalogue', port: 8001 },
   { id: 'commandes', label: 'Commandes', port: 8002 },
   { id: 'stocks', label: 'Stocks', port: 8003 },
+  { id: 'payments', label: 'Paiements', port: 8004 },
 ]
 
 // Interroge GET /health de chaque service toutes les 5 secondes.
@@ -16,8 +17,7 @@ export default function StatusBar() {
     const check = async () => {
       const results = await Promise.all(
         SERVICES.map((s) =>
-          api
-            .health(s.id)
+          (s.id === 'payments' ? api.getHealthPayments() : api.health(s.id))
             .then(() => [s.id, 'up'])
             .catch(() => [s.id, 'down']),
         ),
@@ -38,7 +38,7 @@ export default function StatusBar() {
         <span key={s.id} className="service" title={`GET /health sur le port ${s.port}`}>
           <span className={`dot ${status[s.id] || 'unknown'}`} />
           {s.label}
-          <small>:{s.port}</small>
+          <small>{s.id === 'payments' ? `:${s.port} · ${status[s.id] === 'up' ? 'UP' : status[s.id] === 'down' ? 'DOWN' : '…'}` : `:${s.port}`}</small>
         </span>
       ))}
     </div>

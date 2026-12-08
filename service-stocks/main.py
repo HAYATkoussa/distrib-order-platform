@@ -2,6 +2,7 @@ import os
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, Column, Integer, String, CheckConstraint
@@ -76,6 +77,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Service Stocks & Notifications", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 def get_db():
@@ -116,6 +123,27 @@ def get_stock(product_id: int, db: Session = Depends(get_db)):
             "quantity": item.quantity,
         }
     except OperationalError:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
+
+@app.put("/stocks/{product_id}")
+@app.patch("/stocks/{product_id}")
+def update_stock(product_id: int, update: StockUpdate, db: Session = Depends(get_db)):
+    """Create or set a product's stock row to an exact quantity."""
+    try:
+        item = db.query(StockItem).filter(StockItem.product_id == product_id).with_for_update().first()
+        if item:
+            item.quantity = update.quantity
+            if update.product_name is not None:
+                item.product_name = update.product_name
+        else:
+            item = StockItem(product_id=product_id, product_name=update.product_name, quantity=update.quantity)
+            db.add(item)
+        db.commit()
+        db.refresh(item)
+        return {"product_id": item.product_id, "product_name": item.product_name, "quantity": item.quantity}
+    except OperationalError:
+        db.rollback()
         raise HTTPException(status_code=503, detail="Database unavailable")
 
 

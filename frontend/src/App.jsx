@@ -3,11 +3,13 @@ import StatusBar from './components/StatusBar.jsx'
 import OrdersTab from './components/OrdersTab.jsx'
 import CatalogueTab from './components/CatalogueTab.jsx'
 import StocksTab from './components/StocksTab.jsx'
+import PaymentsTab from './components/PaymentsTab.jsx'
 
 const TABS = [
   { id: 'orders', label: 'Commandes' },
   { id: 'catalogue', label: 'Catalogue' },
   { id: 'stocks', label: 'Stocks' },
+  { id: 'payments', label: 'Paiements' },
 ]
 
 export default function App() {
@@ -35,6 +37,7 @@ export default function App() {
         {tab === 'orders' && <OrdersTab refreshKey={refreshKey} onChange={bump} />}
         {tab === 'catalogue' && <CatalogueTab refreshKey={refreshKey} onChange={bump} />}
         {tab === 'stocks' && <StocksTab refreshKey={refreshKey} />}
+        {tab === 'payments' && <PaymentsTab refreshKey={refreshKey} />}
       </main>
     </div>
   )

@@ -1,0 +1,3 @@
+@'
+{"prix":1750}
+'@ | Set-Content -Path update.json -Encoding utf8

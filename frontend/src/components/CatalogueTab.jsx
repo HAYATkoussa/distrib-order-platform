@@ -3,7 +3,8 @@ import { api, euro } from '../api.js'
 
 export default function CatalogueTab({ refreshKey, onChange }) {
   const [articles, setArticles] = useState([])
-  const [form, setForm] = useState({ nom: '', prix: '', description: '' })
+  const [form, setForm] = useState({ nom: '', prix: '', description: '', quantity: '0' })
+  const [editing, setEditing] = useState(null)
   const [message, setMessage] = useState(null)
 
   const load = () =>
@@ -22,14 +23,35 @@ export default function CatalogueTab({ refreshKey, onChange }) {
   const submit = async (e) => {
     e.preventDefault()
     setMessage(null)
+    let createdArticle = null
     try {
       const a = await api.createArticle({
         nom: form.nom,
         prix: Number(form.prix),
         description: form.description || null,
       })
-      setMessage({ type: 'ok', text: `Article « ${a.nom} » créé (id ${a.id}).` })
-      setForm({ nom: '', prix: '', description: '' })
+      createdArticle = a
+      await api.updateStock(a.id, { quantity: Number(form.quantity), product_name: a.nom })
+      setMessage({ type: 'ok', text: `Article « ${a.nom} » créé avec son stock initial (${form.quantity}).` })
+      setForm({ nom: '', prix: '', description: '', quantity: '0' })
+      onChange()
+    } catch (err) {
+      setMessage({ type: 'error', text: createdArticle ? `Article créé (id ${createdArticle.id}), mais initialisation du stock impossible : ${err.message}` : err.message })
+      if (createdArticle) onChange()
+    }
+  }
+
+  const saveEdit = async (e) => {
+    e.preventDefault()
+    setMessage(null)
+    try {
+      await api.updateArticle(editing.id, {
+        nom: editing.nom,
+        prix: Number(editing.prix),
+        description: editing.description || null,
+      })
+      setEditing(null)
+      setMessage({ type: 'ok', text: 'Article modifié.' })
       onChange()
     } catch (err) {
       setMessage({ type: 'error', text: err.message })
@@ -70,6 +92,10 @@ export default function CatalogueTab({ refreshKey, onChange }) {
             Description
             <input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={500} />
           </label>
+          <label>
+            Quantité
+            <input type="number" min="0" step="1" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} required />
+          </label>
           <button type="submit">Ajouter au catalogue</button>
         </form>
         {message && <p className={`msg ${message.type}`}>{message.text}</p>}
@@ -98,10 +124,26 @@ export default function CatalogueTab({ refreshKey, onChange }) {
               {articles.map((a) => (
                 <tr key={a.id}>
                   <td>{a.id}</td>
-                  <td>{a.nom}</td>
-                  <td>{euro(a.prix)}</td>
-                  <td>{a.description || <span className="muted">—</span>}</td>
+                  {editing?.id === a.id ? (
+                    <>
+                      <td><input aria-label="Nom" value={editing.nom} onChange={(e) => setEditing({ ...editing, nom: e.target.value })} required /></td>
+                      <td><input aria-label="Prix" type="number" min="0.01" step="0.01" value={editing.prix} onChange={(e) => setEditing({ ...editing, prix: e.target.value })} required /></td>
+                      <td><input aria-label="Description" value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></td>
+                    </>
+                  ) : (
+                    <>
+                      <td>{a.nom}</td>
+                      <td>{euro(a.prix)}</td>
+                      <td>{a.description || <span className="muted">—</span>}</td>
+                    </>
+                  )}
                   <td>
+                    {editing?.id === a.id ? (
+                      <form className="row-actions" onSubmit={saveEdit}>
+                        <button type="submit">Enregistrer</button>
+                        <button type="button" className="ghost" onClick={() => setEditing(null)}>Annuler</button>
+                      </form>
+                    ) : <button className="ghost" onClick={() => setEditing({ ...a, prix: String(a.prix), description: a.description || '' })}>Modifier</button>}
                     <button className="danger" onClick={() => remove(a.id)}>
                       Supprimer
                     </button>

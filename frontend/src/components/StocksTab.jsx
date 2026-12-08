@@ -6,6 +6,9 @@ export default function StocksTab({ refreshKey }) {
   const [stocks, setStocks] = useState({})
   const [error, setError] = useState(null)
   const [tick, setTick] = useState(0)
+  const [quantities, setQuantities] = useState({})
+  const [message, setMessage] = useState(null)
+  const [busyId, setBusyId] = useState(null)
 
   useEffect(() => {
     setError(null)
@@ -29,6 +32,20 @@ export default function StocksTab({ refreshKey }) {
     return <span className="badge VALIDEE">OK</span>
   }
 
+  const update = async (id, article) => {
+    setBusyId(id)
+    setMessage(null)
+    try {
+      await api.updateStock(id, { quantity: Number(quantities[id] ?? stocks[id] ?? 0), product_name: article?.nom })
+      setMessage({ type: 'ok', text: `Stock du produit ${id} mis à jour.` })
+      setTick((value) => value + 1)
+    } catch (e) {
+      setMessage({ type: 'error', text: e.message })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <section className="card">
       <div className="card-head">
@@ -38,6 +55,7 @@ export default function StocksTab({ refreshKey }) {
         </button>
       </div>
       {error && <p className="msg error">{error}</p>}
+      {message && <p className={`msg ${message.type}`}>{message.text}</p>}
       <table>
         <thead>
           <tr>
@@ -45,6 +63,7 @@ export default function StocksTab({ refreshKey }) {
             <th>Nom (Catalogue)</th>
             <th>Quantité (Stocks)</th>
             <th>État</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -55,8 +74,9 @@ export default function StocksTab({ refreshKey }) {
               <tr key={id}>
                 <td>{id}</td>
                 <td>{article ? article.nom : <span className="muted">absent du Catalogue</span>}</td>
-                <td>{qty ?? '—'}</td>
+                <td><input aria-label={`Quantité produit ${id}`} type="number" min="0" step="1" value={quantities[id] ?? (qty ?? 0)} onChange={(e) => setQuantities({ ...quantities, [id]: e.target.value })} /></td>
                 <td>{badge(qty)}</td>
+                <td><button disabled={busyId === id} onClick={() => update(id, article)}>{busyId === id ? 'Mise à jour…' : 'Mettre à jour'}</button></td>
               </tr>
             )
           })}

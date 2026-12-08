@@ -102,6 +102,47 @@ services:
     networks:
       - distrib-net
 
+  # ---------- Paiements ----------
+  db-payments:
+    image: postgres:16-alpine
+    container_name: db-payments
+    environment:
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: payments
+      POSTGRES_DB: payments
+    ports:
+      - "5437:5432"
+    volumes:
+      - pgdata-payments:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - distrib-net
+
+  service-payments:
+    build: ./service-payments
+    container_name: service-payments
+    environment:
+      DATABASE_URL: postgresql://payments:payments@db-payments:5432/payments
+      COMMANDES_SERVICE_URL: http://service-commandes:8002
+    ports:
+      - "8004:8004"
+    depends_on:
+      db-payments:
+        condition: service_healthy
+      service-commandes:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=3)"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+    networks:
+      - distrib-net
+
 networks:
   distrib-net:
     driver: bridge
@@ -110,3 +151,4 @@ volumes:
   db_catalogue_data:
   db_commandes_data:
   db_stocks_data:
+  pgdata-payments:
