@@ -3,18 +3,26 @@ import { api, euro } from '../api.js'
 
 export default function CatalogueTab({ refreshKey, onChange }) {
   const [articles, setArticles] = useState([])
+  const [stocks, setStocks] = useState({})
   const [form, setForm] = useState({ nom: '', prix: '', description: '', quantity: '0' })
   const [editing, setEditing] = useState(null)
   const [message, setMessage] = useState(null)
 
-  const load = () =>
-    api
-      .articles()
-      .then(setArticles)
-      .catch((e) => {
-        setArticles([])
-        setMessage({ type: 'error', text: e.message })
-      })
+  const load = async () => {
+    const [articlesResult, stocksResult] = await Promise.allSettled([api.articles(), api.stocks()])
+    if (articlesResult.status === 'fulfilled') {
+      setArticles(articlesResult.value)
+    } else {
+      setArticles([])
+      setMessage({ type: 'error', text: articlesResult.reason.message })
+    }
+    if (stocksResult.status === 'fulfilled') {
+      setStocks(stocksResult.value || {})
+    } else {
+      setStocks({})
+      setMessage({ type: 'error', text: `Stocks indisponibles : ${stocksResult.reason.message}` })
+    }
+  }
 
   useEffect(() => {
     load()
@@ -110,46 +118,59 @@ export default function CatalogueTab({ refreshKey, onChange }) {
         {articles.length === 0 ? (
           <p className="muted">Aucun article.</p>
         ) : (
-          <table>
+          <table className="catalogue-table">
             <thead>
               <tr>
                 <th>Id</th>
                 <th>Nom</th>
                 <th>Prix</th>
+                <th>Quantité</th>
                 <th>Description</th>
-                <th></th>
+                <th className="actions-heading">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {articles.map((a) => (
+              {articles.map((a) => {
+                const quantity = stocks[a.id] ?? null
+                const quantityClass = quantity === null ? 'stock-quantity' : quantity === 0 ? 'stock-quantity empty' : quantity <= 5 ? 'stock-quantity low' : 'stock-quantity'
+                return (
                 <tr key={a.id}>
-                  <td>{a.id}</td>
+                  <td data-label="Id">{a.id}</td>
                   {editing?.id === a.id ? (
                     <>
-                      <td><input aria-label="Nom" value={editing.nom} onChange={(e) => setEditing({ ...editing, nom: e.target.value })} required /></td>
-                      <td><input aria-label="Prix" type="number" min="0.01" step="0.01" value={editing.prix} onChange={(e) => setEditing({ ...editing, prix: e.target.value })} required /></td>
-                      <td><input aria-label="Description" value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} /></td>
+                      <td data-label="Nom"><input aria-label="Nom" value={editing.nom} onChange={(e) => setEditing({ ...editing, nom: e.target.value })} required /></td>
+                      <td data-label="Prix"><input aria-label="Prix" type="number" min="0.01" step="0.01" value={editing.prix} onChange={(e) => setEditing({ ...editing, prix: e.target.value })} required /></td>
                     </>
                   ) : (
                     <>
-                      <td>{a.nom}</td>
-                      <td>{euro(a.prix)}</td>
-                      <td>{a.description || <span className="muted">—</span>}</td>
+                      <td data-label="Nom">{a.nom}</td>
+                      <td data-label="Prix" className="numeric-cell">{euro(a.prix)}</td>
                     </>
                   )}
-                  <td>
-                    {editing?.id === a.id ? (
-                      <form className="row-actions" onSubmit={saveEdit}>
-                        <button type="submit">Enregistrer</button>
-                        <button type="button" className="ghost" onClick={() => setEditing(null)}>Annuler</button>
-                      </form>
-                    ) : <button className="ghost" onClick={() => setEditing({ ...a, prix: String(a.prix), description: a.description || '' })}>Modifier</button>}
-                    <button className="danger" onClick={() => remove(a.id)}>
-                      Supprimer
-                    </button>
+                  <td data-label="Quantité" className="numeric-cell">
+                    <span className={quantityClass}>{quantity ?? '—'}</span>
+                    {quantity === 0 && <small className="stock-hint empty">Rupture</small>}
+                    {quantity > 0 && quantity <= 5 && <small className="stock-hint low">Stock faible</small>}
+                  </td>
+                  <td data-label="Description">
+                    {editing?.id === a.id
+                      ? <input aria-label="Description" value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
+                      : a.description || <span className="muted">—</span>}
+                  </td>
+                  <td data-label="Actions">
+                    <div className="payment-actions">
+                      {editing?.id === a.id ? (
+                        <form className="row-actions catalogue-edit-actions" onSubmit={saveEdit}>
+                          <button type="submit">Enregistrer</button>
+                          <button type="button" className="ghost" onClick={() => setEditing(null)}>Annuler</button>
+                        </form>
+                      ) : <button className="ghost" onClick={() => setEditing({ ...a, prix: String(a.prix), description: a.description || '' })}>Modifier</button>}
+                      <button className="danger" onClick={() => remove(a.id)}>Supprimer</button>
+                    </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         )}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, euro } from '../api.js'
 
-const STATUTS = ['EN_ATTENTE', 'VALIDEE', 'CONFIRMEE', 'EN_COURS', 'LIVREE', 'REFUSEE', 'ANNULEE']
+const STATUTS = ['EN_ATTENTE', 'VALIDEE', 'REFUSEE', 'CONFIRMEE', 'EN_COURS', 'LIVREE', 'ANNULEE']
 
 export default function OrdersTab({ refreshKey, onChange }) {
   const [articles, setArticles] = useState([])
@@ -114,20 +114,6 @@ export default function OrdersTab({ refreshKey, onChange }) {
     }
   }
 
-  const updateStatus = async (id, status) => {
-    setBusy(true)
-    setMessage(null)
-    try {
-      await api.updateOrderStatus(id, status)
-      setMessage({ type: 'ok', text: `Statut de la commande n°${id} mis à jour : ${status}.` })
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message })
-    } finally {
-      setBusy(false)
-      onChange()
-    }
-  }
-
   return (
     <div className="grid-2">
       <section className="card">
@@ -137,36 +123,33 @@ export default function OrdersTab({ refreshKey, onChange }) {
             Client
             <input value={customer} onChange={(e) => setCustomer(e.target.value)} required maxLength={64} />
           </label>
-          <label>
-            Statut
-            <select value={orderStatus} onChange={(e) => setOrderStatus(e.target.value)}>
-              {STATUTS.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
-
-          {lines.map((line, i) => (
-            <div className="line" key={i}>
-              <select value={line.product_id} onChange={(e) => updateLine(i, { product_id: e.target.value })}>
-                <option value="">— article —</option>
-                {articles.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    #{a.id} {a.nom} — {euro(a.prix)} (stock : {stocks[a.id] ?? '?'})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                min="1"
-                max="1000"
-                value={line.quantity}
-                onChange={(e) => updateLine(i, { quantity: e.target.value })}
-                aria-label="Quantité"
-              />
-              <button type="button" className="ghost" onClick={() => removeLine(i)} disabled={lines.length === 1} title="Retirer la ligne">
-                ✕
-              </button>
-            </div>
-          ))}
+          <fieldset className="order-lines">
+            <legend>Articles commandés</legend>
+            <div className="line-head" aria-hidden="true"><span>Article</span><span>Qté</span><span /></div>
+            {lines.map((line, i) => (
+              <div className="line" key={i}>
+                <select aria-label={`Article, ligne ${i + 1}`} value={line.product_id} onChange={(e) => updateLine(i, { product_id: e.target.value })}>
+                  <option value="">— Sélectionner un article —</option>
+                  {articles.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      #{a.id} {a.nom} — {euro(a.prix)} (stock : {stocks[a.id] ?? '?'})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  max="1000"
+                  value={line.quantity}
+                  onChange={(e) => updateLine(i, { quantity: e.target.value })}
+                  aria-label={`Quantité, ligne ${i + 1}`}
+                />
+                <button type="button" className="ghost remove-line" onClick={() => removeLine(i)} disabled={lines.length === 1} title="Retirer la ligne" aria-label="Retirer la ligne">
+                  ×
+                </button>
+              </div>
+            ))}
+          </fieldset>
 
           <div className="actions">
             <button type="button" className="ghost" onClick={() => setLines([...lines, { product_id: '', quantity: 1 }])}>
@@ -174,6 +157,13 @@ export default function OrdersTab({ refreshKey, onChange }) {
             </button>
             <span className="muted">Total estimé : {euro(estimate)}</span>
           </div>
+
+          <label>
+            Statut
+            <select value={orderStatus} onChange={(e) => setOrderStatus(e.target.value)}>
+              {STATUTS.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
 
           <div className="row-actions">
             <button type="submit" disabled={busy}>{busy ? 'Envoi…' : editingId ? 'Enregistrer' : 'Passer la commande'}</button>
@@ -211,60 +201,59 @@ export default function OrdersTab({ refreshKey, onChange }) {
         {orders.length === 0 ? (
           <p className="muted">Aucune commande.</p>
         ) : (
-          <table>
+          <div className="table-scroll" role="region" aria-label="Liste des commandes">
+          <table className="orders-table">
             <thead>
               <tr>
-                <th>N°</th>
+                <th className="numeric-cell">N°</th>
                 <th>Client</th>
                 <th>Statut</th>
-                <th>Articles</th>
-                <th>Total</th>
-                <th>Actions</th>
+                <th>Article</th>
+                <th className="numeric-cell">Qté</th>
+                <th className="numeric-cell">Total</th>
+                <th className="actions-heading">Actions</th>
               </tr>
             </thead>
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id}>
-                  <td>{o.id}</td>
-                  <td>
+                  <td data-label="N°" className="numeric-cell">{o.id}</td>
+                  <td data-label="Client">
                     {o.customer_id}
-                    <br />
-                    <small className="muted">{new Date(o.created_at).toLocaleString('fr-FR')}</small>
+                    {o.created_at && <small className="order-date muted">{new Date(o.created_at).toLocaleString('fr-FR')}</small>}
                   </td>
-                  <td>
-                    <span className={`badge ${o.status}`}>{o.status}</span>
-                    <select aria-label={`Statut de la commande ${o.id}`} value={o.status} disabled={busy} onChange={(e) => updateStatus(o.id, e.target.value)}>
-                      {STATUTS.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                    {o.reject_reason && <small className="reason">{o.reject_reason}</small>}
+                  <td data-label="Statut">
+                    <span className={`badge ${o.status}`} title={o.reject_reason || undefined}>{o.status}</span>
                   </td>
-                  <td>
+                  <td data-label="Article" className="article-cell">
                     {o.items.length === 0 ? (
                       <span className="muted">—</span>
                     ) : (
                       o.items.map((it, i) => (
-                        <div key={i}>
-                          {it.quantity} × produit {it.product_id} <small className="muted">({euro(it.unit_price)})</small>
+                        <div className="order-item" key={i}>
+                          Produit {it.product_id} <small className="muted">({euro(it.unit_price)})</small>
                         </div>
                       ))
                     )}
                   </td>
-                  <td>{euro(o.total)}</td>
-                  <td>
-                    <div className="row-actions">
+                  <td data-label="Qté" className="numeric-cell quantity-cell">
+                    {o.items.length === 0 ? <span className="muted">—</span> : o.items.map((it, i) => <div className="order-item" key={i}>{it.quantity}</div>)}
+                  </td>
+                  <td data-label="Total" className="numeric-cell total-cell">{euro(o.total)}</td>
+                  <td data-label="Actions">
+                    <div className="payment-actions">
                       <button className="ghost" disabled={busy} onClick={() => startEdit(o)}>Modifier</button>
                       <button className="danger" disabled={busy} onClick={() => removeOrder(o)}>Supprimer</button>
-                    {o.status === 'VALIDEE' && (
-                      <button className="danger" disabled={busy} onClick={() => cancel(o.id)}>
-                        Annuler
-                      </button>
-                    )}
+                      {!['ANNULEE', 'LIVREE'].includes(o.status) && (
+                        <button className="warning" disabled={busy} onClick={() => cancel(o.id)}>Annuler</button>
+                      )}
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </div>

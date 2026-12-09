@@ -15,6 +15,7 @@ export default function PaymentsTab({ refreshKey }) {
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
+  const [editingId, setEditingId] = useState(null)
 
   useEffect(() => {
     api.orders().then(setOrders).catch(() => setOrders([]))
@@ -33,31 +34,38 @@ export default function PaymentsTab({ refreshKey }) {
     if (order) setAmount(String(order.total))
   }
 
+  const resetForm = () => {
+    setEditingId(null)
+    setOrderId('')
+    setAmount('')
+    setMethod('CARD')
+    setStatus('PENDING')
+  }
+
+  const startEdit = (payment) => {
+    setEditingId(payment.id)
+    setOrderId(String(payment.order_id))
+    setAmount(String(payment.amount))
+    setMethod(payment.method)
+    setStatus(payment.status)
+    setMessage({ type: 'ok', text: `Modification du paiement n°${payment.id}.` })
+  }
+
+  const cancelEdit = () => {
+    resetForm()
+    setMessage(null)
+  }
+
   const submit = async (e) => {
     e.preventDefault()
     setBusy(true)
     setMessage(null)
     try {
-      const payment = await api.createPayment({ order_id: Number(orderId), amount: Number(amount), currency: 'EUR', method, status })
-      setMessage({ type: 'ok', text: `Paiement n°${payment.id} créé (${payment.status}).` })
-      setOrderId('')
-      setAmount('')
-      setMethod('CARD')
-      setStatus('PENDING')
-      setTick((value) => value + 1)
-    } catch (e) {
-      setMessage({ type: 'error', text: e.message })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const changeStatus = async (paymentId, nextStatus) => {
-    setBusy(true)
-    setMessage(null)
-    try {
-      await api.updatePayment(paymentId, { status: nextStatus })
-      setMessage({ type: 'ok', text: `Statut du paiement n°${paymentId} modifié : ${nextStatus}.` })
+      const payment = editingId
+        ? await api.updatePayment(editingId, { amount: Number(amount), method, status })
+        : await api.createPayment({ order_id: Number(orderId), amount: Number(amount), currency: 'EUR', method, status })
+      setMessage({ type: 'ok', text: editingId ? `Paiement n°${payment.id} modifié.` : `Paiement n°${payment.id} créé (${payment.status}).` })
+      resetForm()
       setTick((value) => value + 1)
     } catch (e) {
       setMessage({ type: 'error', text: e.message })
@@ -73,6 +81,7 @@ export default function PaymentsTab({ refreshKey }) {
     try {
       await api.deletePayment(paymentId)
       setMessage({ type: 'ok', text: `Paiement n°${paymentId} supprimé.` })
+      if (editingId === paymentId) resetForm()
       setTick((value) => value + 1)
     } catch (e) {
       setMessage({ type: 'error', text: e.message })
@@ -84,12 +93,13 @@ export default function PaymentsTab({ refreshKey }) {
   return (
     <div className="grid-2">
       <section className="card">
-        <h2>Nouveau paiement</h2>
+        <h2>{editingId ? `Modifier le paiement n°${editingId}` : 'Nouveau paiement'}</h2>
         <form onSubmit={submit}>
           <label>
             Commande
-            <select required value={orderId} onChange={(e) => selectOrder(e.target.value)}>
+            <select required value={orderId} disabled={Boolean(editingId)} onChange={(e) => selectOrder(e.target.value)}>
               <option value="">— sélectionner une commande —</option>
+              {editingId && orderId && !orders.some((order) => String(order.id) === orderId) && <option value={orderId}>Commande #{orderId}</option>}
               {orders.map((order) => <option key={order.id} value={order.id}>#{order.id} · {order.customer_id} · {Number(order.total).toFixed(2)} €</option>)}
             </select>
           </label>
@@ -109,7 +119,10 @@ export default function PaymentsTab({ refreshKey }) {
               {STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
-          <button type="submit" disabled={busy || !orderId}>{busy ? 'Envoi…' : 'Enregistrer le paiement'}</button>
+          <div className="row-actions payment-form-actions">
+            <button type="submit" disabled={busy || !orderId}>{busy ? 'Envoi…' : editingId ? 'Enregistrer les modifications' : 'Enregistrer le paiement'}</button>
+            {editingId && <button type="button" className="ghost" disabled={busy} onClick={cancelEdit}>Annuler</button>}
+          </div>
         </form>
         {message && <p className={`msg ${message.type}`}>{message.text}</p>}
       </section>
@@ -131,17 +144,19 @@ export default function PaymentsTab({ refreshKey }) {
             <tbody>
               {payments.map((payment) => (
                 <tr key={payment.id}>
-                  <td>{payment.id}</td>
-                  <td>{payment.order_id}</td>
-                  <td>{Number(payment.amount).toFixed(2)} {payment.currency}</td>
-                  <td>{payment.method}</td>
-                  <td>
+                  <td data-label="N°" className="numeric-cell">{payment.id}</td>
+                  <td data-label="Commande" className="numeric-cell">{payment.order_id}</td>
+                  <td data-label="Montant" className="numeric-cell total-cell">{Number(payment.amount).toFixed(2)} {payment.currency}</td>
+                  <td data-label="Méthode">{payment.method}</td>
+                  <td data-label="Statut">
                     <span className={`badge ${payment.status}`}>{payment.status}</span>
-                    <select aria-label={`Statut du paiement ${payment.id}`} value={payment.status} disabled={busy} onChange={(e) => changeStatus(payment.id, e.target.value)}>
-                      {STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
-                    </select>
                   </td>
-                  <td><button className="danger" disabled={busy} onClick={() => remove(payment.id)}>Supprimer</button></td>
+                  <td data-label="Actions">
+                    <div className="payment-actions">
+                      <button className="ghost" disabled={busy} onClick={() => startEdit(payment)}>Modifier</button>
+                      <button className="danger" disabled={busy} onClick={() => remove(payment.id)}>Supprimer</button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

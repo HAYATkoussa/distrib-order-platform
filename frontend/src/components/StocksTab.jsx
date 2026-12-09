@@ -72,11 +72,11 @@ export default function StocksTab({ refreshKey }) {
             const article = articles.find((a) => a.id === id)
             return (
               <tr key={id}>
-                <td>{id}</td>
-                <td>{article ? article.nom : <span className="muted">absent du Catalogue</span>}</td>
-                <td><input aria-label={`Quantité produit ${id}`} type="number" min="0" step="1" value={quantities[id] ?? (qty ?? 0)} onChange={(e) => setQuantities({ ...quantities, [id]: e.target.value })} /></td>
-                <td>{badge(qty)}</td>
-                <td><button disabled={busyId === id} onClick={() => update(id, article)}>{busyId === id ? 'Mise à jour…' : 'Mettre à jour'}</button></td>
+                <td data-label="Produit">{id}</td>
+                <td data-label="Nom (Catalogue)">{article ? article.nom : <span className="muted">absent du Catalogue</span>}</td>
+                <td data-label="Quantité (Stocks)"><input aria-label={`Quantité produit ${id}`} type="number" min="0" step="1" value={quantities[id] ?? (qty ?? 0)} onChange={(e) => setQuantities({ ...quantities, [id]: e.target.value })} /></td>
+                <td data-label="État">{badge(qty)}</td>
+                <td data-label="Actions"><button disabled={busyId === id} onClick={() => update(id, article)}>{busyId === id ? 'Mise à jour…' : 'Mettre à jour'}</button></td>
               </tr>
             )
           })}
