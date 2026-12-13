@@ -9,7 +9,7 @@ const SERVICES = [
 ]
 
 // Interroge GET /health de chaque service toutes les 5 secondes.
-export default function StatusBar() {
+export default function StatusBar({ role = 'admin' }) {
   const [status, setStatus] = useState({})
 
   useEffect(() => {
@@ -31,6 +31,10 @@ export default function StatusBar() {
       clearInterval(timer)
     }
   }, [])
+
+  if (role !== 'admin') {
+    return null
+  }
 
   return (
     <div className="status-bar">
