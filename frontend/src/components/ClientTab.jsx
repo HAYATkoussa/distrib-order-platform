@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, euro } from '../api.js'
+import { getPcPartAdvice } from '../aiAdvisor.js'
 
 const DEFAULT_CLIENT_ID = 'client-web'
 const DESCRIPTION_LIMIT = 115
@@ -10,9 +11,121 @@ const CATEGORIES = [
   { key: 'SOURIS', label: 'Souris' },
   { key: 'AUDIO', label: 'Audio' },
   { key: 'GPU', label: 'GPU' },
+  { key: 'CPU', label: 'CPU' },
   { key: 'ÉCRAN', label: 'Écran' },
   { key: 'TAPIS', label: 'Tapis' },
 ]
+
+const PERIPHERAL_ONLY_PATTERNS = [
+  /\bsouris\b/i,
+  /\bmouse\b/i,
+  /\bg502\b/i,
+  /\bclavier\b/i,
+  /\bkeyboard\b/i,
+  /\bk708\b/i,
+  /\bcasque\b/i,
+  /\bheadset\b/i,
+  /\bblackshark\b/i,
+  /\btapis\b/i,
+  /\bgigantus\b/i,
+  /\bchaise\b/i,
+  /\bfauteuil\b/i,
+  /\bbureau\b/i,
+  /\bwebcam\b/i,
+  /\bmanette\b/i,
+]
+
+const PC_COMPONENT_PATTERNS = [
+  /\brtx\b/i,
+  /\bgtx\b/i,
+  /\bgpu\b/i,
+  /\bcarte graphique\b/i,
+  /\bgraphique\b/i,
+  /\bgddr\d*\b/i,
+  /\bvram\b/i,
+  /\bventus\b/i,
+  /\bcpu\b/i,
+  /\bprocesseur\b/i,
+  /\bryzen\b/i,
+  /\bintel\b/i,
+  /\bcore i[3579]\b/i,
+  /\bcarte m[eè]re\b/i,
+  /\bmotherboard\b/i,
+  /\bram\b/i,
+  /\bddr[345]\b/i,
+  /\bssd\b/i,
+  /\bnvme\b/i,
+  /\balimentation\b/i,
+  /\bpsu\b/i,
+  /\bbo[iî]tier\b/i,
+  /\bwatercooling\b/i,
+  /\brefroidissement\b/i,
+]
+
+function isPcComponentItem(item) {
+  const name = String(item?.nom || '')
+  if (PERIPHERAL_ONLY_PATTERNS.some((rx) => rx.test(name))) {
+    return false
+  }
+  const fullText = `${name} ${item?.description || ''}`
+  return PC_COMPONENT_PATTERNS.some((rx) => rx.test(fullText))
+}
+
+function renderFormattedAdvice(rawText = '') {
+  const lines = String(rawText)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+  const renderInlineFormatting = (str) => {
+    const tokens = str.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)
+    return tokens.map((part, idx) => {
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        return <strong key={idx}>{part.slice(2, -2)}</strong>
+      }
+      if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+        return <em key={idx}>{part.slice(1, -1)}</em>
+      }
+      return <span key={idx}>{part}</span>
+    })
+  }
+
+  return lines.map((line, index) => {
+    const isBullet = line.startsWith('* ') || line.startsWith('- ') || line.startsWith('• ')
+    const cleanLine = isBullet ? line.slice(2).trim() : line
+
+    if (isBullet) {
+      return (
+        <div
+          key={index}
+          style={{
+            display: 'flex',
+            gap: '8px',
+            alignItems: 'flex-start',
+            marginTop: '6px',
+            lineHeight: 1.45,
+          }}
+        >
+          <span style={{ color: '#93c5fd', fontWeight: 700 }}>•</span>
+          <div style={{ flex: 1 }}>{renderInlineFormatting(cleanLine)}</div>
+        </div>
+      )
+    }
+
+    return (
+      <p
+        key={index}
+        style={{
+          margin: index === 0 ? '0 0 6px 0' : '8px 0 4px 0',
+          lineHeight: 1.45,
+          fontWeight: index === 0 ? 600 : 400,
+        }}
+      >
+        {renderInlineFormatting(cleanLine)}
+      </p>
+    )
+  })
+}
 
 function resolveProductMeta(name = '') {
   const lower = String(name).toLowerCase()
@@ -40,6 +153,12 @@ function resolveProductMeta(name = '') {
   ) {
     return { src: encodeURI('/images/images.jpg'), tag: 'AUDIO' }
   }
+  if (lower.includes('3060')) {
+    return { src: encodeURI('/images/3060.jpg'), tag: 'GPU' }
+  }
+  if (lower.includes('5070')) {
+    return { src: encodeURI('/images/5070.jpg'), tag: 'GPU' }
+  }
   if (
     lower.includes('rtx') ||
     lower.includes('gtx') ||
@@ -49,6 +168,20 @@ function resolveProductMeta(name = '') {
     lower.includes('ventus')
   ) {
     return { src: encodeURI('/images/images (4).jpg'), tag: 'GPU' }
+  }
+  if (lower.includes('14600') || lower.includes('i5-14600kf')) {
+    return { src: encodeURI('/images/Intel Core i5-14600KF.jpg'), tag: 'CPU' }
+  }
+  if (lower.includes('7600x') || lower.includes('ryzen 5 7600x')) {
+    return { src: encodeURI('/images/AMD Ryzen 5 7600X.png'), tag: 'CPU' }
+  }
+  if (
+    lower.includes('cpu') ||
+    lower.includes('processeur') ||
+    lower.includes('ryzen') ||
+    lower.includes('intel')
+  ) {
+    return { src: null, tag: 'CPU' }
   }
   if (
     lower.includes('écran') ||
@@ -107,9 +240,27 @@ export default function ClientTab({ refreshKey, onChange }) {
   const [message, setMessage] = useState(null)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const [aiAdvice, setAiAdvice] = useState('')
+  const [aiLoading, setAiLoading] = useState(false)
   const addedTimerRef = useRef(null)
 
   const activeClient = clientId.trim() || DEFAULT_CLIENT_ID
+
+  const enrichedCart = cart.map((item) => {
+    const matched = articles.find((a) => a.id === item.product_id)
+    return {
+      ...item,
+      description: matched?.description || '',
+    }
+  })
+
+  const hasEligiblePcPart = enrichedCart.some((item) => isPcComponentItem(item))
+
+  useEffect(() => {
+    if (cart.length === 0 || !hasEligiblePcPart) {
+      setAiAdvice('')
+    }
+  }, [cart.length, hasEligiblePcPart])
 
   useEffect(() => {
     return () => {
@@ -171,8 +322,49 @@ export default function ClientTab({ refreshKey, onChange }) {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
+  const handleCartAiAdvice = async () => {
+    if (cart.length === 0 || !hasEligiblePcPart) return
+    setAiAdvice('')
+    setAiLoading(true)
+
+    const cartIds = new Set(cart.map((item) => item.product_id))
+    const pcItemsOnly = enrichedCart.filter((item) => isPcComponentItem(item))
+    const primaryProduct = pcItemsOnly[0] || enrichedCart[0]
+
+    const cartSummaryText = enrichedCart
+      .map(
+        (item) =>
+          `${item.nom} (x${item.quantity}, ${item.prix} EUR)${
+            item.description ? ` - ${item.description}` : ''
+          }`,
+      )
+      .join(' | ')
+
+    const focusProduct = {
+      id: primaryProduct.product_id,
+      nom:
+        enrichedCart.length > 1
+          ? `Configuration panier incluant ${primaryProduct.nom}`
+          : primaryProduct.nom,
+      prix: enrichedCart.reduce((sum, item) => sum + Number(item.prix) * Number(item.quantity), 0),
+      description: `Articles du panier : ${cartSummaryText}. Indique ce qu'il faut au minimum pour faire fonctionner ces composants PC (notamment GPU / composants internes) du niveau moyen jusqu'au meilleur niveau (alimentation/PSU, CPU, RAM, carte mère, boîtier, affichage) afin que le client sache s'il a déjà ce qu'il faut, et suggère des articles pertinents du catalogue.`,
+    }
+
+    const otherCatalog = articles.filter((a) => !cartIds.has(a.id))
+
+    try {
+      const reply = await getPcPartAdvice(focusProduct, otherCatalog, enrichedCart)
+      setAiAdvice(reply)
+    } catch {
+      setAiAdvice("L'assistant IA est temporairement indisponible. Vous pouvez continuer vos achats normalement.")
+    } finally {
+      setAiLoading(false)
+    }
+  }
+
   const addToCart = (article, addQty = 1) => {
     setMessage(null)
+    setAiAdvice('')
     const qtyToAdd = Math.max(1, Number(addQty) || 1)
     const available = stocks[article.id]
     setCart((prev) => {
@@ -205,17 +397,20 @@ export default function ClientTab({ refreshKey, onChange }) {
 
   const updateQty = (productId, rawQty) => {
     const qty = Math.max(1, Number(rawQty) || 1)
+    setAiAdvice('')
     setCart((prev) =>
       prev.map((item) => (item.product_id === productId ? { ...item, quantity: qty } : item)),
     )
   }
 
   const removeFromCart = (productId) => {
+    setAiAdvice('')
     setCart((prev) => prev.filter((item) => item.product_id !== productId))
   }
 
   const clearCart = () => {
     setCart([])
+    setAiAdvice('')
     setMessage(null)
   }
 
@@ -257,6 +452,7 @@ export default function ClientTab({ refreshKey, onChange }) {
       })
       if (order.status !== 'REFUSEE') {
         setCart([])
+        setAiAdvice('')
       }
       onChange()
     } catch (err) {
@@ -485,10 +681,70 @@ export default function ClientTab({ refreshKey, onChange }) {
                 <strong>{euro(total)}</strong>
               </div>
 
-              <button type="submit" disabled={submitting || cart.length === 0}>
-                {submitting ? 'Validation en cours…' : 'Passer la commande'}
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={handleCartAiAdvice}
+                  disabled={cart.length === 0 || !hasEligiblePcPart || aiLoading || submitting}
+                  title={
+                    cart.length > 0 && !hasEligiblePcPart
+                      ? 'Disponible surtout pour les composants PC (ex. GPU)'
+                      : 'Vérifier la config requise'
+                  }
+                >
+                  {aiLoading ? 'Analyse IA…' : 'Conseil IA'}
+                </button>
+                <button type="submit" disabled={submitting || cart.length === 0}>
+                  {submitting ? 'Validation en cours…' : 'Passer la commande'}
+                </button>
+              </div>
+
+              {cart.length > 0 && !hasEligiblePcPart && (
+                <p className="muted" style={{ fontSize: '12px', marginTop: '8px', marginBottom: 0 }}>
+                  Conseil IA réservé aux composants PC (GPU, etc.), pas aux accessoires seuls.
+                </p>
+              )}
             </form>
+
+            {aiAdvice && cart.length > 0 && hasEligiblePcPart && (
+              <div
+                style={{
+                  marginTop: '12px',
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  background: 'linear-gradient(145deg, rgba(37, 99, 235, 0.16), rgba(79, 70, 229, 0.12))',
+                  border: '1px solid rgba(129, 140, 248, 0.45)',
+                  color: '#e2e8f0',
+                  fontSize: '13px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: '6px',
+                    color: '#a5b4fc',
+                    fontWeight: 700,
+                    fontSize: '12px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  <span>Conseil IA • Compatibilité PC</span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ padding: '2px 7px', fontSize: '11px' }}
+                    onClick={() => setAiAdvice('')}
+                  >
+                    Masquer
+                  </button>
+                </div>
+                {renderFormattedAdvice(aiAdvice)}
+              </div>
+            )}
 
             {message && <p className={`msg ${message.type}`}>{message.text}</p>}
           </section>
